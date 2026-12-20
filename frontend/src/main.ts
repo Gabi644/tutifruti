@@ -4,6 +4,7 @@ import {
   clearHistory,
   deleteCategorySet,
   getDefaultServerUrl,
+  getHealthUrl,
   loadCategorySets,
   loadHistory,
   loadPreferences,
@@ -18,7 +19,7 @@ import type {
   ServerMessage,
   UserPreferences,
 } from "./types";
-import { renderLobby } from "./ui/lobby";
+import { renderLobby, type ServerWarmupState } from "./ui/lobby";
 import {
   renderHistoryModal,
   renderPublicRoomsModal,
@@ -40,6 +41,10 @@ class TuttiFruttiApp {
   private savedSets: CategorySetItem[];
   private socket: GameSocket;
   private connectionStatus: ConnectionStatus = "disconnected";
+  private serverState: ServerWarmupState = "waking";
+  private warmupSlow = false;
+  private warmupRunId = 0;
+  private warmupSlowTimer: number | null = null;
 
   private myId: string | null = null;
   private room: RoomState | null = null;
@@ -81,7 +86,75 @@ class TuttiFruttiApp {
     );
 
     window.setInterval(() => this.tickCountdown(), 250);
+    // Keep-alive silencioso cada 8 minutos para evitar que el backend se duerma jugando/debatiendo
+    window.setInterval(() => this.sendSilentKeepAlive(), 8 * 60 * 1000);
     this.render();
+    void this.warmUpServer();
+  }
+
+  private sendSilentKeepAlive(): void {
+    const healthUrl = getHealthUrl(this.prefs.serverUrl);
+    fetch(healthUrl, { method: "GET", cache: "no-store" }).catch(() => {
+      // Silencioso por diseño
+    });
+    this.socket.sendIfConnected({ type: "ping" });
+  }
+
+  private async warmUpServer(): Promise<void> {
+    const runId = ++this.warmupRunId;
+    if (this.warmupSlowTimer) {
+      window.clearTimeout(this.warmupSlowTimer);
+      this.warmupSlowTimer = null;
+    }
+
+    this.serverState = "waking";
+    this.warmupSlow = false;
+    if (!this.room) this.render();
+
+    this.warmupSlowTimer = window.setTimeout(() => {
+      if (this.warmupRunId === runId && this.serverState === "waking") {
+        this.warmupSlow = true;
+        if (!this.room) this.render();
+      }
+    }, 2500);
+
+    const healthUrl = getHealthUrl(this.prefs.serverUrl);
+    const deadline = Date.now() + 75_000;
+
+    while (Date.now() < deadline) {
+      if (this.warmupRunId !== runId) return;
+      try {
+        const res = await fetch(healthUrl, { method: "GET", cache: "no-store" });
+        if (res.ok) {
+          if (this.warmupRunId !== runId) return;
+          if (this.warmupSlowTimer) {
+            window.clearTimeout(this.warmupSlowTimer);
+            this.warmupSlowTimer = null;
+          }
+          const wasSlow = this.warmupSlow;
+          this.serverState = "ready";
+          this.warmupSlow = false;
+          if (!this.room) this.render();
+          if (wasSlow) {
+            this.showToast("¡Servidor listo! Ya podés crear o buscar salas.", "info");
+          }
+          return;
+        }
+      } catch {
+        // El servidor puede estar despertando; reintentar
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 4000));
+    }
+
+    if (this.warmupRunId === runId) {
+      if (this.warmupSlowTimer) {
+        window.clearTimeout(this.warmupSlowTimer);
+        this.warmupSlowTimer = null;
+      }
+      this.serverState = "error";
+      this.warmupSlow = false;
+      if (!this.room) this.render();
+    }
   }
 
   private showToast(text: string, kind: "info" | "error" = "info"): void {
@@ -360,6 +433,8 @@ class TuttiFruttiApp {
         playerName: this.prefs.playerName,
         historyCount: this.history.length,
         connectionStatus: this.connectionStatus,
+        serverState: this.serverState,
+        warmupSlow: this.warmupSlow,
         busy: this.busy,
       });
     } else if (this.room.phase === "waiting") {
@@ -409,6 +484,10 @@ class TuttiFruttiApp {
 
   private bindEvents(): void {
     // --- Inicio / Lobby ---
+    this.root.querySelector("#btn-retry-warmup")?.addEventListener("click", () => {
+      void this.warmUpServer();
+    });
+
     const nameInput = this.root.querySelector<HTMLInputElement>("#player-name-input");
     nameInput?.addEventListener("input", () => {
       this.prefs.playerName = nameInput.value.slice(0, 20);
@@ -725,6 +804,7 @@ class TuttiFruttiApp {
       this.modal = "none";
       this.render();
       this.showToast("Servidor actualizado.", "info");
+      void this.warmUpServer();
     });
 
     this.root.querySelector("#btn-reset-server")?.addEventListener("click", () => {
@@ -735,6 +815,7 @@ class TuttiFruttiApp {
       this.modal = "none";
       this.render();
       this.showToast("Dirección restaurada.", "info");
+      void this.warmUpServer();
     });
   }
 }

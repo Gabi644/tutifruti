@@ -1,20 +1,61 @@
 import type { ConnectionStatus } from "../ws";
 import { escapeHtml } from "../utils";
 
+export type ServerWarmupState = "waking" | "ready" | "error";
+
 export interface LobbyRenderOptions {
   playerName: string;
   historyCount: number;
   connectionStatus: ConnectionStatus;
+  serverState: ServerWarmupState;
+  warmupSlow: boolean;
   busy: boolean;
 }
 
 export function renderLobby(opts: LobbyRenderOptions): string {
+  const actionsDisabled = opts.busy || opts.serverState !== "ready";
+
+  const dotClass =
+    opts.connectionStatus === "connected" || opts.serverState === "ready"
+      ? "connected"
+      : opts.serverState === "waking" || opts.connectionStatus === "connecting"
+        ? "connecting"
+        : "disconnected";
+
   const statusLabel =
     opts.connectionStatus === "connected"
       ? "Servidor conectado"
-      : opts.connectionStatus === "connecting"
-        ? "Conectando..."
-        : "Listo para conectar";
+      : opts.serverState === "waking"
+        ? "Levantando servidor..."
+        : opts.serverState === "ready"
+          ? "Servidor listo"
+          : "Sin conexión al servidor";
+
+  let serverBannerHtml = "";
+  if (opts.serverState === "waking") {
+    serverBannerHtml = `
+      <div class="server-banner waking" role="status">
+        <span class="status-dot connecting"></span>
+        <span>
+          ${
+            opts.warmupSlow
+              ? "Levantando los servidores... la primera vez puede tardar entre 30 y 50 segundos. Cuando se ponga en verde ya podés crear o buscar salas."
+              : "Conectando con el servidor de salas... un segundo y ya podés jugar."
+          }
+        </span>
+      </div>
+    `;
+  } else if (opts.serverState === "error") {
+    serverBannerHtml = `
+      <div class="server-banner error" role="alert">
+        <span class="status-dot disconnected"></span>
+        <span>No se pudo despertar el servidor. Verificá que esté activo o revisá la URL en <strong>Servidor</strong>.</span>
+        <button id="btn-retry-warmup" type="button" class="pencil-btn pencil-btn-ghost">
+          Reintentar
+        </button>
+      </div>
+    `;
+  }
 
   return `
     <div class="lobby-wrap">
@@ -31,6 +72,8 @@ export function renderLobby(opts: LobbyRenderOptions): string {
         </svg>
         <p class="brand-subtitle">Una hoja, un lápiz y salas online sin vueltas.</p>
       </header>
+
+      ${serverBannerHtml}
 
       <div class="name-bar">
         <label for="player-name-input">Tu nombre en la hoja:</label>
@@ -57,14 +100,14 @@ export function renderLobby(opts: LobbyRenderOptions): string {
             <button
               id="btn-browse-public"
               class="pencil-btn pencil-btn-primary"
-              ${opts.busy ? "disabled" : ""}
+              ${actionsDisabled ? "disabled" : ""}
             >
               Buscar salas públicas
             </button>
             <button
               id="btn-create-public"
               class="pencil-btn"
-              ${opts.busy ? "disabled" : ""}
+              ${actionsDisabled ? "disabled" : ""}
             >
               Crear sala pública
             </button>
@@ -82,7 +125,7 @@ export function renderLobby(opts: LobbyRenderOptions): string {
           <button
             id="btn-create-private"
             class="pencil-btn pencil-btn-primary"
-            ${opts.busy ? "disabled" : ""}
+            ${actionsDisabled ? "disabled" : ""}
           >
             Crear sala privada
           </button>
@@ -102,7 +145,7 @@ export function renderLobby(opts: LobbyRenderOptions): string {
             <button
               type="submit"
               class="pencil-btn"
-              ${opts.busy ? "disabled" : ""}
+              ${actionsDisabled ? "disabled" : ""}
             >
               Entrar
             </button>
@@ -112,7 +155,7 @@ export function renderLobby(opts: LobbyRenderOptions): string {
 
       <footer class="lobby-footer">
         <div class="status-pill">
-          <span class="status-dot ${opts.connectionStatus}"></span>
+          <span class="status-dot ${dotClass}"></span>
           <span>${statusLabel}</span>
         </div>
 

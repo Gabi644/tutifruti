@@ -7,6 +7,14 @@ const MAX_HISTORY_ITEMS = 30;
 const MAX_CATEGORY_SETS = 12;
 
 export function getDefaultServerUrl(): string {
+  const envUrl =
+    typeof import.meta !== "undefined" && import.meta.env?.VITE_WS_URL
+      ? String(import.meta.env.VITE_WS_URL).trim()
+      : "";
+  if (envUrl) {
+    return envUrl;
+  }
+
   if (typeof window !== "undefined" && window.location.protocol.startsWith("http")) {
     const host = window.location.hostname || "localhost";
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -17,6 +25,19 @@ export function getDefaultServerUrl(): string {
     return `${proto}//${window.location.host}/ws`;
   }
   return "ws://localhost:8500/ws";
+}
+
+export function getHealthUrl(wsUrl: string): string {
+  try {
+    const u = new URL(wsUrl);
+    u.protocol = u.protocol === "wss:" ? "https:" : "http:";
+    u.pathname = u.pathname.replace(/\/ws\/?$/, "") + "/api/health";
+    u.search = "";
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return "http://localhost:8500/api/health";
+  }
 }
 
 export function loadPreferences(): UserPreferences {

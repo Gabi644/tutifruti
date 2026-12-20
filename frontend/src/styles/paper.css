@@ -1298,3 +1298,45 @@ textarea {
   border-radius: 100px 10px 90px 12px / 10px 90px 12px 100px;
   color: var(--pencil-soft);
 }
+
+/* ====== Banner de calentamiento / estado del servidor ====== */
+.server-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border: 1.8px dashed rgba(47, 45, 42, 0.5);
+  border-radius: 180px 14px 160px 12px / 14px 160px 12px 180px;
+  font-size: 0.98rem;
+  text-align: center;
+}
+
+.server-banner.waking {
+  border-color: var(--ink-amber);
+  background: rgba(155, 100, 18, 0.075);
+  color: #6f4609;
+}
+
+.server-banner.error {
+  border-color: var(--ink-red);
+  background: rgba(185, 59, 59, 0.065);
+  color: var(--ink-red);
+}
+
+.server-banner .status-dot.connecting {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}

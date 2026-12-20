@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import uuid
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -10,12 +11,23 @@ from .manager import RoomManager
 
 logger = logging.getLogger(__name__)
 
+
+def _parse_allowed_origins() -> list[str]:
+    raw = os.getenv("CORS_ORIGINS", "*").strip()
+    if not raw or raw == "*":
+        return ["*"]
+    return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+
+
+ALLOWED_ORIGINS = _parse_allowed_origins()
+ALLOW_ALL_ORIGINS = ALLOWED_ORIGINS == ["*"]
+
 app = FastAPI(title="Tutti Frutti Online API", version="0.1.0")
 
-# Permitir cualquier origen para que el HTML estático (incluso abierto con file://) pueda conectarse
+# En local/HTML estático permite "*"; en producción configurar CORS_ORIGINS (ej. https://tu-app.vercel.app)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -41,6 +53,12 @@ async def public_rooms() -> dict:
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket) -> None:
+    if not ALLOW_ALL_ORIGINS:
+        origin = (ws.headers.get("origin") or "").rstrip("/")
+        if origin and origin not in ALLOWED_ORIGINS:
+            await ws.close(code=1008)
+            return
+
     await ws.accept()
     player_id = uuid.uuid4().hex[:12]
 
