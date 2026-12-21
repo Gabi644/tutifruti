@@ -364,7 +364,10 @@ class RoomManager:
                 ]
                 if bots_spec:
                     bot_plans = await build_bot_plans_for_round(
-                        rnd.letter, list(room.config.categories), bots_spec
+                        rnd.letter,
+                        list(room.config.categories),
+                        bots_spec,
+                        use_groq=False,
                     )
 
         now = time.time()

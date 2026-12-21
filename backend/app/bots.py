@@ -168,6 +168,13 @@ async def fetch_groq_bot_answers(
     )
 
     try:
+        logger.info(
+            "Groq request: letter=%s model=%s bots=%d cats=%s",
+            letter.upper(),
+            model,
+            len(bots),
+            categories,
+        )
         async with httpx.AsyncClient(timeout=5.5) as client:
             resp = await client.post(
                 GROQ_API_URL,
@@ -190,6 +197,7 @@ async def fetch_groq_bot_answers(
             content = payload["choices"][0]["message"]["content"]
             parsed = json.loads(content)
             if not isinstance(parsed, dict):
+                logger.warning("Groq devolvió JSON no-objeto: %s", content[:200])
                 return {}
 
             validated: dict[str, dict[str, str]] = {}
@@ -205,6 +213,7 @@ async def fetch_groq_bot_answers(
                         if val_clean and is_valid_word_for_letter(val_clean, letter):
                             clean_map[cat] = val_clean
                 validated[bot_id] = clean_map
+            logger.info("Groq OK: validated=%s", validated)
             return validated
     except Exception as exc:
         logger.warning("Groq falló o excedió tiempo; usando diccionario local: %s", exc)
@@ -215,12 +224,15 @@ async def build_bot_plans_for_round(
     letter: str,
     categories: list[str],
     bots: list[tuple[str, BotDifficulty]],
+    use_groq: bool = True,
 ) -> dict[str, BotRoundPlan]:
     """Genera las respuestas y tiempos simulados para todos los bots de la ronda."""
     if not bots:
         return {}
 
-    groq_answers = await fetch_groq_bot_answers(letter, categories, bots)
+    groq_answers = (
+        await fetch_groq_bot_answers(letter, categories, bots) if use_groq else {}
+    )
     used_per_category: dict[str, set[str]] = {cat: set() for cat in categories}
     plans: dict[str, BotRoundPlan] = {}
 
