@@ -28,7 +28,7 @@ BOT_NAMES: list[str] = [
 ]
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 
 
 @dataclass(frozen=True)

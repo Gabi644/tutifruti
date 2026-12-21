@@ -1,9 +1,9 @@
 import type { RoomState, RoundSummary } from "../types";
 import { escapeHtml, formatPlayerTagHtml, formatSeconds, isValidForLetter } from "../utils";
 
-const DEFAULT_LETTERS = [
-  "A", "B", "C", "D", "E", "F", "G", "H", "I", "J",
-  "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V",
+const FULL_ALPHABET = [
+  "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+  "N", "Ñ", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
 ];
 
 export function renderMiniScores(room: RoomState, myId: string): string {
@@ -130,22 +130,21 @@ function renderActiveRow(
 
 export function buildSpinnerSequence(
   targetLetter: string,
-  playableLetters: string[],
+  _playableLetters: string[],
 ): { letters: string[]; targetIndex: number } {
-  const pool = [...(playableLetters.length > 0 ? playableLetters : DEFAULT_LETTERS)].sort(
-    (a, b) => a.localeCompare(b, "es"),
-  );
-  const foundIdx = pool.indexOf(targetLetter);
+  // Mostrar siempre el abecedario completo ordenado en la ruleta visual
+  const pool = FULL_ALPHABET;
+  const foundIdx = pool.indexOf(targetLetter.toUpperCase());
   const idxInPool = foundIdx >= 0 ? foundIdx : 0;
 
   const seq: string[] = [];
-  // Una vuelta completa ordenada + recorrido ordenado desde A hasta la letra elegida
+  // Una vuelta completa del abecedario + recorrido ordenado hasta la letra elegida
   seq.push(...pool);
   for (let i = 0; i < idxInPool; i++) {
     seq.push(pool[i]);
   }
   const targetIndex = seq.length;
-  seq.push(targetLetter);
+  seq.push(pool[idxInPool]);
   // Relleno derecho siguiendo el orden alfabético
   for (let i = 1; i <= 5; i++) {
     seq.push(pool[(idxInPool + i) % pool.length]);
