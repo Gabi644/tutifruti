@@ -7,6 +7,13 @@ import uuid
 
 from fastapi import WebSocket
 
+from .bots import (
+    BotRoundPlan,
+    build_bot_plans_for_round,
+    is_groq_enabled,
+    normalize_difficulty,
+    pick_bot_name,
+)
 from .game import can_call_basta, evaluate_round, pick_next_letter, recalculate_room_scores
 from .models import (
     MAX_PLAYERS_PER_ROOM,
@@ -33,6 +40,8 @@ class RoomManager:
         self.connections: dict[str, dict[str, WebSocket]] = {}
         self.player_room: dict[str, str] = {}
         self._timers: dict[str, asyncio.Task] = {}
+        self._bot_tasks: dict[str, list[asyncio.Task]] = {}
+        self._bot_prep_tasks: dict[str, asyncio.Task] = {}
 
     def _generate_code(self) -> str:
         for _ in range(50):
@@ -50,9 +59,20 @@ class RoomManager:
         return f"{random.randint(0, 9999):04d}"
 
     def _cancel_timer(self, code: str) -> None:
+        current = asyncio.current_task()
         task = self._timers.pop(code, None)
-        if task and not task.done():
+        if task and task is not current and not task.done():
             task.cancel()
+
+    def _cancel_bot_tasks(self, code: str) -> None:
+        current = asyncio.current_task()
+        prep = self._bot_prep_tasks.pop(code, None)
+        if prep and prep is not current and not prep.done():
+            prep.cancel()
+        tasks = self._bot_tasks.pop(code, [])
+        for t in tasks:
+            if t is not current and not t.done():
+                t.cancel()
 
     async def _send(self, ws: WebSocket, payload: dict) -> None:
         try:
@@ -69,6 +89,7 @@ class RoomManager:
             payload = {
                 "type": event,
                 "room": room.serialize(viewer_id=pid),
+                "groqEnabled": is_groq_enabled(),
                 "serverTime": time.time(),
             }
             if extra:
@@ -82,10 +103,11 @@ class RoomManager:
         summary = []
         for room in self.rooms.values():
             if room.mode == "public" and room.phase == "waiting":
+                humans = room.human_players
                 connected = room.connected_players
                 connected_count = len(connected)
-                if 0 < connected_count < MAX_PLAYERS_PER_ROOM:
-                    host = next((p for p in connected if p.is_host), connected[0])
+                if len(humans) > 0 and connected_count < MAX_PLAYERS_PER_ROOM:
+                    host = next((p for p in humans if p.is_host), humans[0])
                     summary.append({
                         "code": room.code,
                         "hostName": host.display_name,
@@ -127,6 +149,7 @@ class RoomManager:
             "type": "joined",
             "playerId": player_id,
             "room": room.serialize(viewer_id=player_id),
+            "groqEnabled": is_groq_enabled(),
             "serverTime": time.time(),
         })
 
@@ -159,6 +182,7 @@ class RoomManager:
             "type": "joined",
             "playerId": player_id,
             "room": room.serialize(viewer_id=player_id),
+            "groqEnabled": is_groq_enabled(),
             "serverTime": time.time(),
         })
         await self.broadcast_room(normalized_code)
@@ -191,6 +215,48 @@ class RoomManager:
         room.config = self._parse_config(raw_config, base=room.config)
         await self.broadcast_room(code)
 
+    async def add_bot(self, ws: WebSocket, player_id: str, raw_difficulty: str | None = None) -> None:
+        code = self.player_room.get(player_id)
+        if not code or code not in self.rooms:
+            return
+        room = self.rooms[code]
+        player = room.players.get(player_id)
+        if not player or not player.is_host or room.phase != "waiting":
+            await self.send_error(ws, "Solo el anfitrión puede agregar bots antes de empezar.")
+            return
+        if len(room.connected_players) >= MAX_PLAYERS_PER_ROOM:
+            await self.send_error(ws, "La sala está llena.")
+            return
+
+        diff = normalize_difficulty(raw_difficulty)
+        existing_names = {p.name for p in room.players.values()}
+        bot_id = f"bot_{uuid.uuid4().hex[:8]}"
+        bot = Player(
+            id=bot_id,
+            name=pick_bot_name(existing_names),
+            tag=self._generate_player_tag(room),
+            is_host=False,
+            is_bot=True,
+            bot_difficulty=diff,
+        )
+        room.players[bot_id] = bot
+        await self.broadcast_room(code)
+
+    async def remove_bot(self, ws: WebSocket, player_id: str, bot_id: str) -> None:
+        code = self.player_room.get(player_id)
+        if not code or code not in self.rooms:
+            return
+        room = self.rooms[code]
+        player = room.players.get(player_id)
+        if not player or not player.is_host or room.phase != "waiting":
+            await self.send_error(ws, "Solo el anfitrión puede quitar bots antes de empezar.")
+            return
+        target = room.players.get(bot_id)
+        if not target or not target.is_bot:
+            return
+        del room.players[bot_id]
+        await self.broadcast_room(code)
+
     async def start_game(self, ws: WebSocket, player_id: str) -> None:
         code = self.player_room.get(player_id)
         if not code or code not in self.rooms:
@@ -204,6 +270,7 @@ class RoomManager:
             return
 
         self._cancel_timer(code)
+        self._cancel_bot_tasks(code)
         room.rounds = []
         room.used_letters = []
         room.review_ends_at = None
@@ -222,6 +289,7 @@ class RoomManager:
             return
 
         self._cancel_timer(code)
+        self._cancel_bot_tasks(code)
 
         if len(room.rounds) >= room.config.total_rounds:
             room.phase = "finished"
@@ -250,6 +318,16 @@ class RoomManager:
         room.review_ends_at = None
         recalculate_room_scores(room)
 
+        # Preparar respuestas de bots (Groq + diccionario local) en paralelo mientras gira la ruleta
+        bots_spec = [
+            (b.id, normalize_difficulty(b.bot_difficulty))
+            for b in room.bot_players
+        ]
+        if bots_spec:
+            self._bot_prep_tasks[code] = asyncio.create_task(
+                build_bot_plans_for_round(letter, list(room.config.categories), bots_spec)
+            )
+
         await self.broadcast_room(code, event="round_spinning")
 
         round_num = rnd.round_number
@@ -272,6 +350,23 @@ class RoomManager:
         if not rnd or rnd.round_number != round_number:
             return
 
+        # Obtener planes de bots ya preparados durante la ruleta
+        bot_plans: dict[str, BotRoundPlan] = {}
+        prep_task = self._bot_prep_tasks.pop(code, None)
+        if prep_task:
+            try:
+                bot_plans = await asyncio.wait_for(prep_task, timeout=2.5)
+            except Exception:
+                prep_task.cancel()
+                bots_spec = [
+                    (b.id, normalize_difficulty(b.bot_difficulty))
+                    for b in room.bot_players
+                ]
+                if bots_spec:
+                    bot_plans = await build_bot_plans_for_round(
+                        rnd.letter, list(room.config.categories), bots_spec
+                    )
+
         now = time.time()
         rnd.started_at = now
         rnd.spin_ends_at = None
@@ -287,6 +382,52 @@ class RoomManager:
             self._timers[code] = asyncio.create_task(
                 self._round_timeout_task(code, round_number, room.config.round_seconds)
             )
+
+        if bot_plans:
+            self._bot_tasks[code] = [
+                asyncio.create_task(self._run_bot_for_round(code, round_number, plan))
+                for plan in bot_plans.values()
+            ]
+
+    async def _run_bot_for_round(
+        self,
+        code: str,
+        round_number: int,
+        plan: BotRoundPlan,
+    ) -> None:
+        """Simula el ritmo humano de un bot escribiendo categoría por categoría."""
+        try:
+            for cat, delay in plan.schedule:
+                await asyncio.sleep(delay)
+                room = self.rooms.get(code)
+                if not room or room.phase != "playing":
+                    return
+                rnd = room.current_round
+                if not rnd or rnd.round_number != round_number or rnd.locked:
+                    return
+                word = plan.answers.get(cat, "")
+                if word:
+                    rnd.answers.setdefault(plan.bot_id, {})[cat] = word
+
+            # Si el bot completó todas las columnas válidas, canta ¡Tutti Frutti! tras una breve pausa
+            room = self.rooms.get(code)
+            if not room or room.phase != "playing":
+                return
+            rnd = room.current_round
+            if not rnd or rnd.round_number != round_number or rnd.locked:
+                return
+            bot_answers = rnd.answers.get(plan.bot_id, {})
+            if can_call_basta(bot_answers, room.config.categories, rnd.letter):
+                await asyncio.sleep(plan.basta_delay)
+                room = self.rooms.get(code)
+                if not room or room.phase != "playing":
+                    return
+                rnd = room.current_round
+                if not rnd or rnd.round_number != round_number or rnd.locked:
+                    return
+                await self._finalize_round(code, stopped_by=plan.bot_id)
+        except asyncio.CancelledError:
+            pass
 
     async def _round_timeout_task(self, code: str, round_number: int, delay: float) -> None:
         try:
@@ -349,6 +490,7 @@ class RoomManager:
 
         rnd.locked = True
         self._cancel_timer(code)
+        self._cancel_bot_tasks(code)
 
         if stopped_by and stopped_by in room.players:
             rnd.stopped_by = stopped_by
@@ -424,10 +566,10 @@ class RoomManager:
             return
 
         stopper = room.players.get(rnd.stopped_by) if rnd.stopped_by else None
-        stopper_connected = bool(stopper and stopper.connected)
+        stopper_is_human_online = bool(stopper and stopper.connected and not stopper.is_bot)
         can_advance = (
             (player_id == rnd.stopped_by)
-            or (not stopper_connected and player.is_host)
+            or (not stopper_is_human_online and player.is_host)
         )
         if not can_advance:
             name = rnd.stopped_by_name or "quien cantó ¡Tutti Frutti!"
@@ -512,6 +654,7 @@ class RoomManager:
             return
 
         self._cancel_timer(code)
+        self._cancel_bot_tasks(code)
         room.phase = "waiting"
         room.rounds = []
         room.used_letters = []
@@ -545,12 +688,13 @@ class RoomManager:
 
             if player.is_host:
                 player.is_host = False
-                remaining = room.connected_players
+                remaining = room.human_players
                 if remaining:
                     remaining[0].is_host = True
 
-        if not room.connected_players:
+        if not room.human_players:
             self._cancel_timer(code)
+            self._cancel_bot_tasks(code)
             self.rooms.pop(code, None)
             self.connections.pop(code, None)
         else:

@@ -7,9 +7,24 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export function formatPlayerTagHtml(name: string, tag?: string): string {
+export function formatPlayerTagHtml(
+  name: string,
+  tag?: string,
+  isBot?: boolean,
+  botDifficulty?: string | null,
+): string {
   const tagHtml = tag ? ` <span class="player-tag">#${escapeHtml(tag)}</span>` : "";
-  return `${escapeHtml(name)}${tagHtml}`;
+  let botHtml = "";
+  if (isBot) {
+    const label =
+      botDifficulty === "facil"
+        ? "Fácil"
+        : botDifficulty === "dificil"
+          ? "Difícil"
+          : "Medio";
+    botHtml = ` <span class="bot-badge">BOT · ${label}</span>`;
+  }
+  return `${escapeHtml(name)}${tagHtml}${botHtml}`;
 }
 
 export function normalizeWord(text: string): string {

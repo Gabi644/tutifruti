@@ -11,7 +11,7 @@ export function renderMiniScores(room: RoomState, myId: string): string {
     .map(
       (p) => `
       <span class="score-pill ${p.id === myId ? "me" : ""} ${!p.connected ? "offline" : ""}">
-        ${formatPlayerTagHtml(p.name, p.tag)}: <strong>${p.score}</strong>
+        ${formatPlayerTagHtml(p.name, p.tag, p.isBot, p.botDifficulty)}: <strong>${p.score}</strong>
       </span>
     `,
     )
@@ -24,15 +24,29 @@ function renderCompletedRow(
   myId: string,
   revealedCount: number,
   showTotal: boolean,
+  ownDraft?: Record<string, string>,
 ): string {
   const myEvals = rnd.evaluations?.[myId] || {};
+  const myFallback = rnd.myAnswers || ownDraft || {};
   const cells = categories
     .map((cat, idx) => {
       if (idx >= revealedCount) {
+        const ownWord = (myFallback[cat] || "").trim();
+        if (!ownWord) {
+          return `
+            <td>
+              <div class="past-cell">
+                <span class="past-word empty">—</span>
+                <span class="pts-tag empty"></span>
+              </div>
+            </td>
+          `;
+        }
+        const escapedOwn = escapeHtml(ownWord);
         return `
           <td>
-            <div class="past-cell">
-              <span class="past-word empty">...</span>
+            <div class="past-cell" data-tooltip="${escapedOwn}" title="${escapedOwn}">
+              <span class="past-word">${escapedOwn}</span>
               <span class="pts-tag empty"></span>
             </div>
           </td>
@@ -51,10 +65,11 @@ function renderCompletedRow(
       }
       const cls = ev.status === "invalid" ? "invalid" : "";
       const ptsText = ev.points > 0 ? `+${ev.points}` : "0";
+      const escapedRaw = escapeHtml(ev.raw);
       return `
         <td>
-          <div class="past-cell">
-            <span class="past-word ${cls}">${escapeHtml(ev.raw)}</span>
+          <div class="past-cell" data-tooltip="${escapedRaw}" title="${escapedRaw}">
+            <span class="past-word ${cls}">${escapedRaw}</span>
             <span class="pts-tag ${ev.status}">${ptsText}</span>
           </div>
         </td>
@@ -181,9 +196,10 @@ function renderDebatePanel(
   const activeCat = categories[catIdx];
 
   const stopper = rnd.stoppedBy ? room.players.find((p) => p.id === rnd.stoppedBy) : null;
-  const stopperConnected = Boolean(stopper && stopper.connected);
+  const stopperIsHumanOnline = Boolean(stopper && stopper.connected && !stopper.isBot);
   const canAdvance =
-    myId === rnd.stoppedBy || (!stopperConnected && Boolean(me?.isHost));
+    myId === rnd.stoppedBy || (!stopperIsHumanOnline && Boolean(me?.isHost));
+  const hasBots = room.players.some((p) => p.isBot);
 
   const stopNote = rnd.stoppedByName
     ? `¡${escapeHtml(rnd.stoppedByName)} frenó con ¡Tutti Frutti!!`
@@ -196,7 +212,7 @@ function renderDebatePanel(
         return `
           <div class="debate-row">
             <div class="debate-answer">
-              <span class="debate-player-name">${formatPlayerTagHtml(player.name, player.tag)}</span>
+              <span class="debate-player-name">${formatPlayerTagHtml(player.name, player.tag, player.isBot, player.botDifficulty)}</span>
               <span class="debate-word empty">— sin respuesta —</span>
             </div>
             <div class="effective-pts empty">0 pts</div>
@@ -233,7 +249,7 @@ function renderDebatePanel(
         <div class="debate-row">
           <div class="debate-answer">
             <span class="debate-player-name">
-              ${formatPlayerTagHtml(player.name, player.tag)}
+              ${formatPlayerTagHtml(player.name, player.tag, player.isBot, player.botDifficulty)}
               ${totalVotes === 0 ? `<span class="muted"> · sugerido: ${ev.autoPoints}</span>` : ""}
             </span>
             <span class="${wordCls}">${escapeHtml(ev.raw)}</span>
@@ -253,7 +269,9 @@ function renderDebatePanel(
     ? "Ver resumen de puntos →"
     : "Siguiente categoría →";
 
-  const waiterName = rnd.stoppedByName || "el anfitrión";
+  const waiterName = stopperIsHumanOnline
+    ? rnd.stoppedByName || "quien cantó ¡Tutti Frutti!"
+    : "el anfitrión";
 
   return `
     <section class="pencil-box review-panel">
@@ -264,7 +282,7 @@ function renderDebatePanel(
             <span class="debate-cat-pill">${escapeHtml(activeCat)}</span>
           </h3>
           <div class="muted" style="margin-top: 4px;">
-            ${stopNote} Letra «${escapeHtml(rnd.letter)}» · Votá 0, 5 o 10 puntos para cada respuesta.
+            ${stopNote} Letra «${escapeHtml(rnd.letter)}» · Votá 0, 5 o 10 puntos para cada respuesta.${hasBots ? " Los bots no votan." : ""}
           </div>
         </div>
       </div>
@@ -309,7 +327,7 @@ function renderRoundSummaryPanel(
       return `
       <li class="podium-item ${idx === 0 ? "winner" : ""}">
         <span>
-          #${idx + 1} — ${formatPlayerTagHtml(p.name, p.tag)} ${p.id === myId ? '<span class="muted">(vos)</span>' : ""}
+          #${idx + 1} — ${formatPlayerTagHtml(p.name, p.tag, p.isBot, p.botDifficulty)} ${p.id === myId ? '<span class="muted">(vos)</span>' : ""}
         </span>
         <span style="display: inline-flex; align-items: baseline; gap: 10px;">
           <span class="pts-tag ${roundPts > 0 ? "unique" : "empty"}">+${roundPts} en esta ronda</span>
@@ -366,7 +384,7 @@ function renderFinishedPanel(room: RoomState, myId: string): string {
       (p, idx) => `
       <li class="podium-item ${idx === 0 ? "winner" : ""}">
         <span>
-          #${idx + 1} — ${formatPlayerTagHtml(p.name, p.tag)} ${p.id === myId ? '<span class="muted">(vos)</span>' : ""}
+          #${idx + 1} — ${formatPlayerTagHtml(p.name, p.tag, p.isBot, p.botDifficulty)} ${p.id === myId ? '<span class="muted">(vos)</span>' : ""}
         </span>
         <span style="font-family: var(--font-title); font-size: 1.6rem;">${p.score} pts</span>
       </li>
@@ -433,8 +451,15 @@ export function renderGameSheet(
         return renderActiveRow(rnd, categories, draftAnswers);
       }
       if (isLast && room.phase === "review") {
-        // Solo mostrar en la hoja las categorías ya debatidas y confirmadas
-        return renderCompletedRow(rnd, categories, myId, rnd.reviewCategoryIndex, false);
+        // Mostrar siempre las respuestas propias; los puntos aparecen recién al confirmar cada categoría
+        return renderCompletedRow(
+          rnd,
+          categories,
+          myId,
+          rnd.reviewCategoryIndex,
+          false,
+          draftAnswers,
+        );
       }
       return renderCompletedRow(rnd, categories, myId, categories.length, true);
     })

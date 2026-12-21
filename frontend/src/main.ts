@@ -694,6 +694,24 @@ class TuttiFruttiApp {
       this.socket.sendIfConnected({ type: "start_game" });
     });
 
+    const addBotForm = this.root.querySelector<HTMLFormElement>("#add-bot-form");
+    addBotForm?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const sel = this.root.querySelector<HTMLSelectElement>("#bot-difficulty-select");
+      this.socket.sendIfConnected({
+        type: "add_bot",
+        difficulty: sel?.value || "medio",
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>("[data-remove-bot]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const botId = btn.dataset.removeBot || "";
+        if (!botId) return;
+        this.socket.sendIfConnected({ type: "remove_bot", botId });
+      });
+    });
+
     // --- Hoja de Juego (Inputs activos) ---
     const inputs = Array.from(
       this.root.querySelectorAll<HTMLInputElement>("[data-cat-input]"),

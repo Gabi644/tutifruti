@@ -15,11 +15,15 @@ export interface GameConfig {
   reviewSeconds: number;
 }
 
+export type BotDifficulty = "facil" | "medio" | "dificil";
+
 export interface PlayerInfo {
   id: string;
   name: string;
   tag: string;
   isHost: boolean;
+  isBot?: boolean;
+  botDifficulty?: BotDifficulty | null;
   score: number;
   connected: boolean;
   readyNext: boolean;
@@ -90,6 +94,7 @@ export interface ServerMessage {
   playerId?: string;
   room?: RoomState;
   rooms?: PublicRoomSummary[];
+  groqEnabled?: boolean;
   serverTime?: number;
   message?: string;
 }

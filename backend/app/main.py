@@ -4,10 +4,14 @@ import logging
 import os
 import uuid
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from .bots import is_groq_enabled
 from .manager import RoomManager
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +42,12 @@ manager = RoomManager()
 
 @app.get("/api/health")
 async def health() -> dict:
-    total_players = sum(len(r.connected_players) for r in manager.rooms.values())
+    total_players = sum(len(r.human_players) for r in manager.rooms.values())
     return {
         "status": "ok",
         "rooms": len(manager.rooms),
         "players": total_players,
+        "groqEnabled": is_groq_enabled(),
     }
 
 
@@ -99,6 +104,10 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 })
             elif msg_type == "update_config":
                 await manager.update_config(ws, player_id, data.get("config") or {})
+            elif msg_type == "add_bot":
+                await manager.add_bot(ws, player_id, data.get("difficulty"))
+            elif msg_type == "remove_bot":
+                await manager.remove_bot(ws, player_id, str(data.get("botId", "")))
             elif msg_type == "start_game":
                 await manager.start_game(ws, player_id)
             elif msg_type == "update_answers":

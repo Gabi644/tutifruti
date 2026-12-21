@@ -16,10 +16,16 @@ export function renderWaitingRoom(
       (p) => `
       <li>
         <span>
-          ${formatPlayerTagHtml(p.name, p.tag)}
+          ${formatPlayerTagHtml(p.name, p.tag, p.isBot, p.botDifficulty)}
           ${p.id === myId ? '<span class="muted">(vos)</span>' : ""}
         </span>
-        ${p.isHost ? '<span class="host-star" title="Anfitrión">★ Anfitrión</span>' : ""}
+        ${
+          p.isHost
+            ? '<span class="host-star" title="Anfitrión">★ Anfitrión</span>'
+            : isHost && p.isBot
+              ? `<button type="button" class="pencil-btn pencil-btn-ghost" data-remove-bot="${escapeHtml(p.id)}" title="Quitar bot" style="padding: 1px 8px; font-size: 0.85rem;">Quitar</button>`
+              : ""
+        }
       </li>
     `,
     )
@@ -126,9 +132,25 @@ export function renderWaitingRoom(
             ${playersHtml}
           </ul>
           ${
+            isHost && room.players.length < room.maxPlayers
+              ? `
+            <form id="add-bot-form" class="add-bot-row">
+              <select id="bot-difficulty-select" class="pencil-select" aria-label="Dificultad del bot">
+                <option value="facil">Bot Fácil</option>
+                <option value="medio" selected>Bot Medio</option>
+                <option value="dificil">Bot Difícil</option>
+              </select>
+              <button type="submit" class="pencil-btn pencil-btn-ghost">
+                + Agregar bot
+              </button>
+            </form>
+          `
+              : ""
+          }
+          ${
             room.players.length === 1
-              ? `<p class="muted" style="margin: 14px 0 0; font-size: 0.94rem;">
-                  Compartí el código para que se sumen, o iniciá igual para practicar solo.
+              ? `<p class="muted" style="margin: 12px 0 0; font-size: 0.94rem;">
+                  Compartí el código, agregá bots o iniciá solo para practicar.
                 </p>`
               : ""
           }

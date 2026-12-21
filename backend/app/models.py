@@ -70,6 +70,8 @@ class Player:
     name: str
     tag: str = ""
     is_host: bool = False
+    is_bot: bool = False
+    bot_difficulty: str | None = None
     score: int = 0
     connected: bool = True
     ready_next: bool = False
@@ -84,6 +86,8 @@ class Player:
             "name": self.name,
             "tag": self.tag,
             "isHost": self.is_host,
+            "isBot": self.is_bot,
+            "botDifficulty": self.bot_difficulty,
             "score": self.score,
             "connected": self.connected,
             "readyNext": self.ready_next,
@@ -189,6 +193,14 @@ class Room:
     def connected_players(self) -> list[Player]:
         return [p for p in self.players.values() if p.connected]
 
+    @property
+    def human_players(self) -> list[Player]:
+        return [p for p in self.players.values() if p.connected and not p.is_bot]
+
+    @property
+    def bot_players(self) -> list[Player]:
+        return [p for p in self.players.values() if p.is_bot]
+
     def serialize(self, viewer_id: str | None = None) -> dict:
         current = self.current_round
         history = []
@@ -204,6 +216,8 @@ class Room:
                     include_all_answers=True,
                     visible_categories=visible_cats,
                 )
+                if viewer_id:
+                    entry["myAnswers"] = dict(rnd.answers.get(viewer_id, {}))
             else:
                 entry = rnd.to_summary_dict(include_all_answers=False)
                 if is_current and self.phase == "playing" and viewer_id:
