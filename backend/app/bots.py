@@ -126,6 +126,27 @@ def pick_local_word(
     return chosen
 
 
+def _extract_json_object(raw: str) -> dict | None:
+    """Extrae el primer objeto JSON válido aunque venga envuelto en markdown."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        pass
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(text[start : end + 1])
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
 async def fetch_groq_bot_answers(
     letter: str,
     categories: list[str],
@@ -154,7 +175,7 @@ async def fetch_groq_bot_answers(
 
     system_prompt = (
         "Sos un generador de respuestas para el juego Tutti Frutti (Stop) en español rioplatense/neutro. "
-        "Respondé ÚNICAMENTE con un objeto JSON válido sin texto adicional."
+        "Respondé ÚNICAMENTE con un objeto JSON válido, sin markdown ni texto adicional."
     )
     user_prompt = (
         f"Letra de la ronda: '{letter.upper()}'.\n"
@@ -166,6 +187,17 @@ async def fetch_groq_bot_answers(
         "Intentá que distintos bots no repitan siempre las mismas palabras. "
         "Si una categoría no tiene respuesta obvia, devolvé string vacío \"\"."
     )
+
+    body: dict = {
+        "model": model,
+        "temperature": 0.8,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    if "gpt-oss" in model:
+        body["reasoning_effort"] = "low"
 
     try:
         logger.info(
@@ -182,22 +214,18 @@ async def fetch_groq_bot_answers(
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": model,
-                    "temperature": 0.85,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                },
+                json=body,
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                logger.warning(
+                    "Groq HTTP %s: %s", resp.status_code, resp.text[:400]
+                )
+                return {}
             payload = resp.json()
             content = payload["choices"][0]["message"]["content"]
-            parsed = json.loads(content)
-            if not isinstance(parsed, dict):
-                logger.warning("Groq devolvió JSON no-objeto: %s", content[:200])
+            parsed = _extract_json_object(content)
+            if parsed is None:
+                logger.warning("Groq devolvió JSON inválido: %s", content[:200])
                 return {}
 
             validated: dict[str, dict[str, str]] = {}
