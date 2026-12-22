@@ -26,6 +26,7 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overflow-x: hidden;
   background-color: var(--desk-bg);
   background-image: radial-gradient(rgba(47, 45, 42, 0.05) 1px, transparent 0);
   background-size: 20px 20px;
@@ -44,8 +45,13 @@ textarea {
   color: inherit;
 }
 
+button {
+  touch-action: manipulation;
+}
+
 #app {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -389,6 +395,7 @@ textarea {
 
 .room-code-badge {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -568,6 +575,7 @@ textarea {
 .sheet-table-wrap {
   width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 30px 2px 10px;
   margin-top: -26px;
 }
@@ -823,8 +831,10 @@ textarea {
 
 .podium-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 6px 12px;
   padding: 8px 14px;
   border: 1.8px solid rgba(47, 45, 42, 0.45);
   border-radius: 180px 14px 160px 12px / 14px 160px 12px 180px;
@@ -960,27 +970,6 @@ textarea {
   align-items: center;
   gap: 8px;
   margin-top: 14px;
-}
-
-@media (max-width: 760px) {
-  .notebook-sheet {
-    padding: 20px 16px 28px 20px;
-  }
-
-  .notebook-sheet::before,
-  .notebook-holes {
-    display: none;
-  }
-
-  .mode-grid,
-  .waiting-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .debate-row {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }
 
 /* ====== Orden y sets guardados de categorías ====== */
@@ -1391,5 +1380,187 @@ textarea {
   50% {
     opacity: 0.45;
     transform: scale(0.82);
+  }
+}
+
+/* ====== Adaptación Mobile ====== */
+@media (max-width: 760px) {
+  html,
+  body {
+    font-size: 16.5px;
+  }
+
+  #app {
+    padding: 10px 8px 32px;
+  }
+
+  .notebook-sheet {
+    min-height: calc(100vh - 28px);
+    min-height: calc(100dvh - 28px);
+    padding: 18px 14px 26px;
+    box-shadow:
+      0 2px 6px rgba(47, 45, 42, 0.08),
+      0 6px 18px rgba(47, 45, 42, 0.07);
+  }
+
+  .notebook-sheet::before,
+  .notebook-holes {
+    display: none;
+  }
+
+  .brand-header {
+    margin-bottom: 16px;
+  }
+
+  .pencil-box {
+    padding: 16px 14px;
+  }
+
+  .mode-grid,
+  .waiting-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .name-bar {
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .name-bar .pencil-input {
+    max-width: 100%;
+    width: min(260px, 100%);
+  }
+
+  .room-header {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .room-code-badge {
+    gap: 8px;
+  }
+
+  .room-code-text {
+    font-size: 1.7rem;
+    padding: 1px 10px;
+  }
+
+  .game-topbar {
+    gap: 10px;
+  }
+
+  .letter-circle {
+    width: 46px;
+    height: 46px;
+    font-size: 2.05rem;
+    flex-shrink: 0;
+  }
+
+  .mini-scores {
+    width: 100%;
+    order: 3;
+  }
+
+  .sheet-table .col-letter {
+    width: 64px;
+  }
+
+  .sheet-table .col-points {
+    width: 56px;
+  }
+
+  .sheet-table thead th {
+    font-size: 1.25rem;
+    padding: 8px 6px;
+  }
+
+  .sheet-table thead th.col-letter {
+    font-size: 1.2rem;
+  }
+
+  .play-actions {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .play-actions #btn-basta {
+    width: 100%;
+    padding: 8px 18px;
+  }
+
+  .spinner-stage {
+    padding: 24px 10px;
+  }
+
+  .spinner-window {
+    width: 100%;
+    height: 98px;
+  }
+
+  .spinner-window::before,
+  .spinner-window::after {
+    width: 38px;
+  }
+
+  .spinner-letter {
+    font-size: 2.9rem;
+  }
+
+  .debate-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+
+  .vote-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .vote-btn {
+    min-height: 40px;
+    padding: 6px 14px;
+  }
+
+  .debate-footer {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .debate-footer .pencil-btn {
+    width: 100%;
+  }
+
+  .join-row {
+    flex-wrap: wrap;
+  }
+
+  .join-row .pencil-input {
+    min-width: 0;
+    flex: 1 1 120px;
+  }
+
+  .code-input {
+    max-width: none;
+  }
+
+  .modal-card {
+    padding: 16px 14px;
+    max-height: 88vh;
+    max-height: 88dvh;
+  }
+
+  .modal-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .lobby-footer {
+    justify-content: center;
   }
 }
